@@ -1,10 +1,26 @@
 import pool from '../config/database.js';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const normalizeEstadoId = (id) => {
+  if (typeof id !== 'string') {
+    return null;
+  }
+
+  const trimmedId = id.trim();
+  if (!trimmedId || !UUID_REGEX.test(trimmedId)) {
+    return null;
+  }
+
+  return trimmedId;
+};
+
 // Obtener todos los estados
 export const getAllEstados = async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM estados_personaje ORDER BY nombre'
+      'SELECT * FROM estado_personaje ORDER BY nombre'
     );
     res.json({
       success: true,
@@ -23,9 +39,16 @@ export const getAllEstados = async (req, res) => {
 // Obtener un estado por ID
 export const getEstadoById = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = normalizeEstadoId(req.params.id);
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
+
     const result = await pool.query(
-      'SELECT * FROM estados_personaje WHERE id_estado = $1',
+      'SELECT * FROM estado_personaje WHERE id = $1',
       [id]
     );
 
@@ -52,7 +75,7 @@ export const getEstadoById = async (req, res) => {
 // Crear un nuevo estado
 export const createEstado = async (req, res) => {
   try {
-    const { nombre } = req.body;
+    const { nombre, descripcion, color } = req.body;
 
     if (!nombre) {
       return res.status(400).json({
@@ -62,8 +85,8 @@ export const createEstado = async (req, res) => {
     }
 
     const result = await pool.query(
-      'INSERT INTO estados_personaje (nombre) VALUES ($1) RETURNING *',
-      [nombre]
+      'INSERT INTO estado_personaje (nombre, descripcion, color) VALUES ($1, $2, $3) RETURNING *',
+      [nombre, descripcion || null, color || null]
     );
 
     res.status(201).json({
@@ -89,11 +112,18 @@ export const createEstado = async (req, res) => {
 // Actualizar un estado
 export const updateEstado = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { nombre } = req.body;
+    const id = normalizeEstadoId(req.params.id);
+    const { nombre, descripcion, color } = req.body;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
 
     const checkResult = await pool.query(
-      'SELECT * FROM estados_personaje WHERE id_estado = $1',
+      'SELECT * FROM estado_personaje WHERE id = $1',
       [id]
     );
 
@@ -104,16 +134,15 @@ export const updateEstado = async (req, res) => {
       });
     }
 
-    if (!nombre) {
-      return res.status(400).json({
-        success: false,
-        error: 'El nombre del estado es requerido',
-      });
-    }
+    const currentData = checkResult.rows[0];
+    const updateNombre = nombre !== undefined ? nombre : currentData.nombre;
+    const updateDescripcion =
+      descripcion !== undefined ? descripcion : currentData.descripcion;
+    const updateColor = color !== undefined ? color : currentData.color;
 
     const result = await pool.query(
-      'UPDATE estados_personaje SET nombre = $1 WHERE id_estado = $2 RETURNING *',
-      [nombre, id]
+      'UPDATE estado_personaje SET nombre = $1, descripcion = $2, color = $3 WHERE id = $4 RETURNING *',
+      [updateNombre, updateDescripcion, updateColor, id]
     );
 
     res.json({
@@ -139,10 +168,17 @@ export const updateEstado = async (req, res) => {
 // Eliminar un estado
 export const deleteEstado = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = normalizeEstadoId(req.params.id);
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
 
     const checkResult = await pool.query(
-      'SELECT * FROM estados_personaje WHERE id_estado = $1',
+      'SELECT * FROM estado_personaje WHERE id = $1',
       [id]
     );
 
@@ -154,7 +190,7 @@ export const deleteEstado = async (req, res) => {
     }
 
     await pool.query(
-      'DELETE FROM estados_personaje WHERE id_estado = $1',
+      'DELETE FROM estado_personaje WHERE id = $1',
       [id]
     );
 

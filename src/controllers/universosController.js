@@ -1,10 +1,26 @@
 import pool from '../config/database.js';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const normalizeUniversoId = (id) => {
+  if (typeof id !== 'string') {
+    return null;
+  }
+
+  const trimmedId = id.trim();
+  if (!trimmedId || !UUID_REGEX.test(trimmedId)) {
+    return null;
+  }
+
+  return trimmedId;
+};
+
 // Obtener todos los universos
 export const getAllUniversos = async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM universos ORDER BY fecha_creacion DESC'
+      'SELECT * FROM universos ORDER BY created_at DESC'
     );
     res.json({
       success: true,
@@ -23,9 +39,16 @@ export const getAllUniversos = async (req, res) => {
 // Obtener un universo por ID
 export const getUniversoById = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = normalizeUniversoId(req.params.id);
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
+
     const result = await pool.query(
-      'SELECT * FROM universos WHERE id_universo = $1',
+      'SELECT * FROM universos WHERE id = $1',
       [id]
     );
 
@@ -52,7 +75,7 @@ export const getUniversoById = async (req, res) => {
 // Crear un nuevo universo
 export const createUniverso = async (req, res) => {
   try {
-    const { nombre, imagen, descripcion, genero } = req.body;
+    const { nombre, imagen, descripcion, categoria } = req.body;
 
     if (!nombre) {
       return res.status(400).json({
@@ -62,8 +85,8 @@ export const createUniverso = async (req, res) => {
     }
 
     const result = await pool.query(
-      'INSERT INTO universos (nombre, imagen, descripcion, genero) VALUES ($1, $2, $3, $4) RETURNING *',
-      [nombre, imagen || null, descripcion || null, genero || null]
+      'INSERT INTO universos (nombre, imagen, descripcion, categoria) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nombre, imagen || null, descripcion || null, categoria || null]
     );
 
     res.status(201).json({
@@ -83,12 +106,19 @@ export const createUniverso = async (req, res) => {
 // Actualizar un universo
 export const updateUniverso = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { nombre, imagen, descripcion, genero } = req.body;
+    const id = normalizeUniversoId(req.params.id);
+    const { nombre, imagen, descripcion, categoria } = req.body;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
 
     // Verificar que el universo exista
     const checkResult = await pool.query(
-      'SELECT * FROM universos WHERE id_universo = $1',
+      'SELECT * FROM universos WHERE id = $1',
       [id]
     );
 
@@ -103,11 +133,11 @@ export const updateUniverso = async (req, res) => {
     const updateNombre = nombre !== undefined ? nombre : currentData.nombre;
     const updateImagen = imagen !== undefined ? imagen : currentData.imagen;
     const updateDescripcion = descripcion !== undefined ? descripcion : currentData.descripcion;
-    const updateGenero = genero !== undefined ? genero : currentData.genero;
+    const updateCategoria = categoria !== undefined ? categoria : currentData.categoria;
 
     const result = await pool.query(
-      'UPDATE universos SET nombre = $1, imagen = $2, descripcion = $3, genero = $4 WHERE id_universo = $5 RETURNING *',
-      [updateNombre, updateImagen, updateDescripcion, updateGenero, id]
+      'UPDATE universos SET nombre = $1, imagen = $2, descripcion = $3, categoria = $4 WHERE id = $5 RETURNING *',
+      [updateNombre, updateImagen, updateDescripcion, updateCategoria, id]
     );
 
     res.json({
@@ -127,10 +157,17 @@ export const updateUniverso = async (req, res) => {
 // Eliminar un universo
 export const deleteUniverso = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = normalizeUniversoId(req.params.id);
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
 
     const checkResult = await pool.query(
-      'SELECT * FROM universos WHERE id_universo = $1',
+      'SELECT * FROM universos WHERE id = $1',
       [id]
     );
 
@@ -142,7 +179,7 @@ export const deleteUniverso = async (req, res) => {
     }
 
     await pool.query(
-      'DELETE FROM universos WHERE id_universo = $1',
+      'DELETE FROM universos WHERE id = $1',
       [id]
     );
 

@@ -1,5 +1,21 @@
 import pool from '../config/database.js';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const normalizePersonajeId = (id) => {
+  if (typeof id !== 'string') {
+    return null;
+  }
+
+  const trimmedId = id.trim();
+  if (!trimmedId || !UUID_REGEX.test(trimmedId)) {
+    return null;
+  }
+
+  return trimmedId;
+};
+
 // Obtener todos los personajes
 export const getAllPersonajes = async (req, res) => {
   try {
@@ -10,10 +26,10 @@ export const getAllPersonajes = async (req, res) => {
         tp.nombre as nombre_tipo,
         ep.nombre as nombre_estado
       FROM personajes p
-      JOIN universos u ON p.id_universo = u.id_universo
-      JOIN tipos_personaje tp ON p.id_tipo = tp.id_tipo
-      JOIN estados_personaje ep ON p.id_estado = ep.id_estado
-      ORDER BY p.fecha_creacion DESC
+      JOIN universos u ON p.universo_id = u.id
+      JOIN tipos_personaje tp ON p.tipo_id = tp.id
+      JOIN estado_personaje ep ON p.estado_id = ep.id
+      ORDER BY p.created_at DESC
     `);
     res.json({
       success: true,
@@ -32,7 +48,14 @@ export const getAllPersonajes = async (req, res) => {
 // Obtener personajes por universo
 export const getPersonajesByUniverso = async (req, res) => {
   try {
-    const { id_universo } = req.params;
+    const universoId = normalizePersonajeId(req.params.id_universo);
+    if (!universoId) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID del universo debe ser un UUID valido',
+      });
+    }
+
     const result = await pool.query(`
       SELECT 
         p.*,
@@ -40,12 +63,12 @@ export const getPersonajesByUniverso = async (req, res) => {
         tp.nombre as nombre_tipo,
         ep.nombre as nombre_estado
       FROM personajes p
-      JOIN universos u ON p.id_universo = u.id_universo
-      JOIN tipos_personaje tp ON p.id_tipo = tp.id_tipo
-      JOIN estados_personaje ep ON p.id_estado = ep.id_estado
-      WHERE p.id_universo = $1
+      JOIN universos u ON p.universo_id = u.id
+      JOIN tipos_personaje tp ON p.tipo_id = tp.id
+      JOIN estado_personaje ep ON p.estado_id = ep.id
+      WHERE p.universo_id = $1
       ORDER BY p.nombre
-    `, [id_universo]);
+    `, [universoId]);
     
     res.json({
       success: true,
@@ -64,7 +87,14 @@ export const getPersonajesByUniverso = async (req, res) => {
 // Obtener un personaje por ID
 export const getPersonajeById = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = normalizePersonajeId(req.params.id);
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
+
     const result = await pool.query(`
       SELECT 
         p.*,
@@ -72,10 +102,10 @@ export const getPersonajeById = async (req, res) => {
         tp.nombre as nombre_tipo,
         ep.nombre as nombre_estado
       FROM personajes p
-      JOIN universos u ON p.id_universo = u.id_universo
-      JOIN tipos_personaje tp ON p.id_tipo = tp.id_tipo
-      JOIN estados_personaje ep ON p.id_estado = ep.id_estado
-      WHERE p.id_personaje = $1
+      JOIN universos u ON p.universo_id = u.id
+      JOIN tipos_personaje tp ON p.tipo_id = tp.id
+      JOIN estado_personaje ep ON p.estado_id = ep.id
+      WHERE p.id = $1
     `, [id]);
 
     if (result.rows.length === 0) {
@@ -101,20 +131,27 @@ export const getPersonajeById = async (req, res) => {
 // Crear un nuevo personaje
 export const createPersonaje = async (req, res) => {
   try {
-    const { id_universo, id_tipo, id_estado, nombre, imagen, descripcion, nivel, edad, poder } = req.body;
+    const universoId = normalizePersonajeId(
+      req.body.universo_id || req.body.id_universo
+    );
+    const tipoId = normalizePersonajeId(req.body.tipo_id || req.body.id_tipo);
+    const estadoId = normalizePersonajeId(
+      req.body.estado_id || req.body.id_estado
+    );
+    const { nombre, imagen, descripcion, nivel } = req.body;
 
     // Validar campos requeridos
-    if (!id_universo || !id_tipo || !id_estado || !nombre) {
+    if (!universoId || !tipoId || !estadoId || !nombre) {
       return res.status(400).json({
         success: false,
-        error: 'id_universo, id_tipo, id_estado y nombre son requeridos',
+        error: 'universo_id, tipo_id, estado_id y nombre son requeridos',
       });
     }
 
     // Verificar que las referencias existan
     const universoCheck = await pool.query(
-      'SELECT * FROM universos WHERE id_universo = $1',
-      [id_universo]
+      'SELECT * FROM universos WHERE id = $1',
+      [universoId]
     );
 
     if (universoCheck.rows.length === 0) {
@@ -125,8 +162,8 @@ export const createPersonaje = async (req, res) => {
     }
 
     const tipoCheck = await pool.query(
-      'SELECT * FROM tipos_personaje WHERE id_tipo = $1',
-      [id_tipo]
+      'SELECT * FROM tipos_personaje WHERE id = $1',
+      [tipoId]
     );
 
     if (tipoCheck.rows.length === 0) {
@@ -137,8 +174,8 @@ export const createPersonaje = async (req, res) => {
     }
 
     const estadoCheck = await pool.query(
-      'SELECT * FROM estados_personaje WHERE id_estado = $1',
-      [id_estado]
+      'SELECT * FROM estado_personaje WHERE id = $1',
+      [estadoId]
     );
 
     if (estadoCheck.rows.length === 0) {
@@ -149,10 +186,10 @@ export const createPersonaje = async (req, res) => {
     }
 
     const result = await pool.query(`
-      INSERT INTO personajes (id_universo, id_tipo, id_estado, nombre, imagen, descripcion, nivel, edad, poder)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      INSERT INTO personajes (universo_id, tipo_id, estado_id, nombre, imagen, descripcion, nivel)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING *
-    `, [id_universo, id_tipo, id_estado, nombre, imagen || null, descripcion || null, nivel || null, edad || null, poder || null]);
+    `, [universoId, tipoId, estadoId, nombre, imagen || null, descripcion || null, nivel || null]);
 
     res.status(201).json({
       success: true,
@@ -171,11 +208,21 @@ export const createPersonaje = async (req, res) => {
 // Actualizar un personaje
 export const updatePersonaje = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { nombre, imagen, descripcion, nivel, edad, poder, id_estado } = req.body;
+    const id = normalizePersonajeId(req.params.id);
+    const estadoId = req.body.estado_id || req.body.id_estado;
+    const tipoId = req.body.tipo_id || req.body.id_tipo;
+    const universoId = req.body.universo_id || req.body.id_universo;
+    const { nombre, imagen, descripcion, nivel } = req.body;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
 
     const checkResult = await pool.query(
-      'SELECT * FROM personajes WHERE id_personaje = $1',
+      'SELECT * FROM personajes WHERE id = $1',
       [id]
     );
 
@@ -191,15 +238,30 @@ export const updatePersonaje = async (req, res) => {
     const updateImagen = imagen !== undefined ? imagen : currentData.imagen;
     const updateDescripcion = descripcion !== undefined ? descripcion : currentData.descripcion;
     const updateNivel = nivel !== undefined ? nivel : currentData.nivel;
-    const updateEdad = edad !== undefined ? edad : currentData.edad;
-    const updatePoder = poder !== undefined ? poder : currentData.poder;
-    const updateEstado = id_estado !== undefined ? id_estado : currentData.id_estado;
+    const updateEstado =
+      estadoId !== undefined
+        ? normalizePersonajeId(estadoId)
+        : currentData.estado_id;
+    const updateTipo =
+      tipoId !== undefined ? normalizePersonajeId(tipoId) : currentData.tipo_id;
+    const updateUniverso =
+      universoId !== undefined
+        ? normalizePersonajeId(universoId)
+        : currentData.universo_id;
 
-    // Verificar que el estado exista si se está actualizando
-    if (id_estado !== undefined) {
+    if ((estadoId !== undefined && !updateEstado) ||
+        (tipoId !== undefined && !updateTipo) ||
+        (universoId !== undefined && !updateUniverso)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Los IDs enviados deben ser UUID validos',
+      });
+    }
+
+    if (estadoId !== undefined) {
       const estadoCheck = await pool.query(
-        'SELECT * FROM estados_personaje WHERE id_estado = $1',
-        [id_estado]
+        'SELECT * FROM estado_personaje WHERE id = $1',
+        [updateEstado]
       );
 
       if (estadoCheck.rows.length === 0) {
@@ -210,12 +272,40 @@ export const updatePersonaje = async (req, res) => {
       }
     }
 
+    if (tipoId !== undefined) {
+      const tipoCheck = await pool.query(
+        'SELECT * FROM tipos_personaje WHERE id = $1',
+        [updateTipo]
+      );
+
+      if (tipoCheck.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          error: 'Tipo de personaje no encontrado',
+        });
+      }
+    }
+
+    if (universoId !== undefined) {
+      const universoCheck = await pool.query(
+        'SELECT * FROM universos WHERE id = $1',
+        [updateUniverso]
+      );
+
+      if (universoCheck.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          error: 'Universo no encontrado',
+        });
+      }
+    }
+
     const result = await pool.query(`
       UPDATE personajes 
-      SET nombre = $1, imagen = $2, descripcion = $3, nivel = $4, edad = $5, poder = $6, id_estado = $7
-      WHERE id_personaje = $8
+      SET nombre = $1, imagen = $2, descripcion = $3, nivel = $4, estado_id = $5, tipo_id = $6, universo_id = $7
+      WHERE id = $8
       RETURNING *
-    `, [updateNombre, updateImagen, updateDescripcion, updateNivel, updateEdad, updatePoder, updateEstado, id]);
+    `, [updateNombre, updateImagen, updateDescripcion, updateNivel, updateEstado, updateTipo, updateUniverso, id]);
 
     res.json({
       success: true,
@@ -234,10 +324,17 @@ export const updatePersonaje = async (req, res) => {
 // Eliminar un personaje
 export const deletePersonaje = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = normalizePersonajeId(req.params.id);
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        error: 'El ID debe ser un UUID valido',
+      });
+    }
 
     const checkResult = await pool.query(
-      'SELECT * FROM personajes WHERE id_personaje = $1',
+      'SELECT * FROM personajes WHERE id = $1',
       [id]
     );
 
@@ -249,7 +346,7 @@ export const deletePersonaje = async (req, res) => {
     }
 
     await pool.query(
-      'DELETE FROM personajes WHERE id_personaje = $1',
+      'DELETE FROM personajes WHERE id = $1',
       [id]
     );
 
